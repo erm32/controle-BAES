@@ -178,7 +178,8 @@
       const cells = lights.map(l => {
         const st = C.status(s, l); cnt[st.color]++;
         const pending = !C.remoteOfLight(s, l);
-        return '<button class="cell ' + st.color + '" data-a="cell" data-id="' + l.id + '" aria-label="Éclairage ' + esc(l.number) + ', ' + esc(stLabel(st)) + (pending ? ', télécommande en attente d\'affectation' : '') + '">' + esc(l.number) +
+        const len = String(l.number).length, fs = len <= 3 ? 21 : len <= 5 ? 17 : len <= 7 ? 14 : 12;
+        return '<button class="cell ' + st.color + '" style="font-size:' + fs + 'px" data-a="cell" data-id="' + l.id + '" aria-label="Éclairage ' + esc(l.number) + ', ' + esc(stLabel(st)) + (pending ? ', télécommande en attente d\'affectation' : '') + '">' + esc(l.number) +
           (st.color === 'red' ? '<span class="m">!</span>' : '') + (pending ? '<span class="p"></span>' : '') + (st.color !== 'green' && st.due ? '<span class="d">' + (st.color === 'orange' ? (st.overdue ? 'en retard' : 'à faire') : 'échu') + '</span>' : '') + '</button>';
       }).join('');
       body = '<div class="chips"><span class="chip green">' + cnt.green + ' conformes</span><span class="chip orange">' + cnt.orange + ' à contrôler</span><span class="chip red">' + cnt.red + ' anomalies</span></div>' +
@@ -328,6 +329,7 @@
       (g.site ? '<h2 style="margin-top:14px">Bâtiments</h2>' + (bs.map(o => row('building', o, '<button class="btn sm" data-a="mg-pick" data-id="' + o.id + '">Étages</button>')).join('') || '<span class="mut">Aucun bâtiment.</span>') + '<p><button class="btn block" data-a="mg-add" data-k="building">+ Ajouter des bâtiments</button></p>' : '') +
       (g.building ? '<h2 style="margin-top:14px">Étages de « ' + esc(s.buildings[g.building].name) + ' »</h2>' + (fs.map((o, i) => row('floor', o, '<button class="btn sm" data-a="mg-up" data-id="' + o.id + '"' + (i ? '' : ' disabled') + ' aria-label="Monter">↑</button><button class="btn sm" data-a="mg-down" data-id="' + o.id + '"' + (i < fs.length - 1 ? '' : ' disabled') + ' aria-label="Descendre">↓</button>')).join('') || '<span class="mut">Aucun étage.</span>') + '<p><button class="btn block" data-a="mg-add" data-k="floor">+ Ajouter des étages</button></p>' : '') + '</div>' +
       '<div class="card"><h2>Catalogue des types de matériel</h2><p class="mut"><b>Éclairages :</b> ' + esc(typeNames('light').join(', ') || 'aucun') + '<br><b>Télécommandes :</b> ' + esc(typeNames('remote').join(', ') || 'aucun') + '</p><div class="row"><button class="btn" data-a="mg-type" data-k="light">+ Type d\'éclairage</button><button class="btn" data-a="mg-type" data-k="remote">+ Type de télécommande</button></div></div>' +
+      '<div class="card"><h2>Importer un inventaire</h2><p class="mut">Charge un fichier d\'import (.json) préparé à partir d\'un tableau : sites, bâtiments, étages, éclairages, télécommandes. Les éléments déjà présents ne sont jamais écrasés.</p><button class="btn block" data-a="mg-import">Choisir un fichier…</button></div>' +
       '<div class="card"><h2>Agents</h2>' + agents.map(a => '<div class="kv" style="align-items:center"><span style="color:var(--ink)">' + esc(a.name) + (a.active === false ? ' <span class="mut">(désactivé)</span>' : '') + '</span><button class="btn sm" data-a="mg-agent-toggle" data-id="' + a.id + '">' + (a.active === false ? 'Réactiver' : 'Désactiver') + '</button></div>').join('') + '<p><button class="btn block" data-a="newagent">+ Nouvel agent</button></p></div></main>';
   }
 
@@ -470,6 +472,22 @@
     },
     /* gestion */
     'mg-pick'(el) { cur().building = el.dataset.id; render(); },
+    async 'mg-import'() {
+      const file = await pickFile('.json,application/json'); if (!file) return;
+      let data; try { data = JSON.parse(await file.text()); } catch (e) { return toast('Fichier illisible : ce n\'est pas un fichier d\'import.'); }
+      const ops = data && data.format === 'baes-import-v1' && Array.isArray(data.ops) ? data.ops : null;
+      const KINDS = ['site', 'building', 'floor', 'light', 'remote'];
+      const okOp = o => o && o.d && typeof o.d.id === 'string' && ((o.type === 'type.add' && typeof o.d.name === 'string' && ['light', 'remote'].includes(o.d.cat)) || (o.type === 'ent.set' && KINDS.includes(o.d.kind) && o.d.f && typeof o.d.f === 'object'));
+      if (!ops || !ops.length || ops.length > 5000 || !ops.every(okOp)) return toast('Fichier d\'import non reconnu.');
+      const exists = o => o.type === 'type.add' ? !!S().types[o.d.id] : !!S()[C.COL[o.d.kind]][o.d.id];
+      const todo = ops.filter(o => !exists(o)), kind = k => todo.filter(o => o.type === 'ent.set' && o.d.kind === k).length;
+      if (!todo.length) return toast('Tout est déjà présent : rien à importer.');
+      const r = await modal({ title: 'Importer l\'inventaire', ok: 'Importer',
+        intro: '<p><b>' + esc(data.site || 'Inventaire') + '</b> : ' + plural(kind('building'), 'bâtiment', 'bâtiments') + ', ' + plural(kind('floor'), 'étage', 'étages') + ', ' + plural(kind('light'), 'éclairage', 'éclairages') + ', ' + plural(kind('remote'), 'télécommande', 'télécommandes') + '.</p><p class="mut">' + (ops.length - todo.length ? plural(ops.length - todo.length, 'élément déjà présent sera ignoré', 'éléments déjà présents seront ignorés') + '. ' : '') + 'L\'import est enregistré au nom de ' + esc(session.name) + ' et partagé avec les autres téléphones à la prochaine synchronisation.</p>' });
+      if (!r) return;
+      quiet = true; try { for (const o of todo) await push(o.type, o.d); } finally { quiet = false; }
+      toast(plural(todo.length, 'élément importé', 'éléments importés')); render();
+    },
     async 'mg-add'(el) {
       const k = el.dataset.k, g = cur(), label = { site: 'sites', building: 'bâtiments', floor: 'étages' }[k];
       const r = await modal({ title: 'Ajouter des ' + label, ok: 'Ajouter', autofocus: true, fields: [{ id: 'names', label: 'Noms, séparés par des virgules' + (k === 'floor' ? ' (ex. : Sous-sol, RDC, 1, 2)' : '') }], validate: (b, v) => v.names ? '' : 'Indiquez au moins un nom.' });
@@ -499,6 +517,7 @@
     },
     async 'mg-agent-toggle'(el) { const a = S().agents[el.dataset.id]; if (a.id === session.id && a.active !== false) return toast('Vous ne pouvez pas désactiver votre propre agent.'); await push('agent.update', { id: a.id, f: { active: a.active === false } }); render(); },
   };
+  function pickFile(accept) { return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files[0] || null); i.oncancel = () => res(null); i.click(); }); }
   async function moveFloor(id, dir) {
     const f = S().floors[id], arr = C.floorsOf(S(), f.buildingId), i = arr.findIndex(x => x.id === id), j = i + dir; if (j < 0 || j >= arr.length) return;
     [arr[i], arr[j]] = [arr[j], arr[i]];

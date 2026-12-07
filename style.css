@@ -30,8 +30,8 @@ textarea{min-height:80px}
 .chip{padding:4px 10px;border-radius:14px;font-size:13px;font-weight:700;color:#fff}
 .chip.green,.cell.green,.badge.green{background:var(--green)}.chip.red,.cell.red,.badge.red{background:var(--red)}
 .chip.orange,.cell.orange,.badge.orange{background:var(--orange);color:var(--on-orange)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:8px}
-.cell{position:relative;min-height:66px;border:0;border-radius:12px;color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+.cell{position:relative;overflow:hidden;padding:0 3px;line-height:1.1;min-height:66px;border:0;border-radius:12px;color:#fff;font-size:21px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow)}
 .cell.orange{color:var(--on-orange)}
 .cell .m{position:absolute;top:3px;left:6px;font-size:12px;font-weight:700}
 .cell .p{position:absolute;top:5px;right:5px;width:11px;height:11px;border-radius:50%;background:#fff;border:2px solid #17201b}

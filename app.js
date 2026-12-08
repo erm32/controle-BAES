@@ -158,7 +158,7 @@
   }
   function renderLogin() {
     const agents = Object.values(S().agents).filter(a => a.active !== false).sort((a, b) => C.natCmp(a.name, b.name));
-    if (!agents.length) return '<div class="center"><h1>Éclairages de sécurité</h1><p>Aucun agent n\'existe encore. Créez le premier agent (nom et code PIN à 6 chiffres).</p><p><button class="btn pri block" data-a="newagent">Créer le premier agent</button></p><p><button class="btn block" data-a="syncnow">Actualiser</button></p><p class="mut">' + (eng.lastError ? 'Serveur injoignable pour le moment.' : '') + '</p></div>';
+    if (!agents.length) return '<div class="center"><h1>Éclairages de sécurité</h1><p>Aucun agent n\'existe encore. Créez le premier agent (nom et code PIN à 6 chiffres).</p><p><button class="btn pri block" data-a="newagent">Créer le premier agent</button></p><p><button class="btn block" data-a="syncnow">Actualiser</button></p>' + (eng.lastError ? '<div class="warn"><b>Serveur injoignable.</b> Les agents existants viennent du serveur : ne créez pas de nouvel agent ici, vous seriez séparé de vos données. Vérifiez l\'adresse du serveur et la clé d\'accès.</div><p><button class="btn block" data-a="resetconn">Modifier l\'adresse du serveur et la clé</button></p>' : '') + '</div>';
     return '<div class="center"><h1>Éclairages de sécurité</h1><label class="f">Agent</label><select id="lg-agent">' + agents.map(a => '<option value="' + esc(a.id) + '"' + (a.id === LS.get('baes.agent') ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' +
       '<label class="f">Code PIN (6 chiffres)</label><input class="pin" id="lg-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">' + (ui.loginErr ? '<div class="err">' + esc(ui.loginErr) + '</div>' : '') +
       '<p><button class="btn pri block" data-a="login">Entrer</button></p><p><button class="btn block" data-a="newagent">Nouvel agent</button></p></div>';
@@ -462,13 +462,14 @@
       await push('ent.del', { kind: isLight ? 'light' : 'remote', id: e.id }); history.back(); toast('Supprimé');
     },
     'export-xlsx'() { doExport('xlsx'); }, 'export-pdf'() { doExport('pdf'); },
+    resetconn() { LS.del('baes.key'); ui.setupErr = ''; render(); },
     logout() { session = null; LS.del('baes.agent'); ui.stack = [{ s: 'home' }]; ui.loginErr = ''; render(); },
     async syncnow() { await eng.sync(); if (eng.lastError && eng.lastError.code === 401) { LS.del('baes.key'); ui.setupErr = 'Clé d\'accès refusée par le serveur.'; } toast(eng.lastError ? (eng.lastError.code === 401 ? 'Clé refusée' : 'Serveur injoignable — vos données restent enregistrées sur ce téléphone') : 'Synchronisé'); render(); },
     async setkey() {
       const k = document.getElementById('key').value.trim(); if (!k) return;
       const u = document.getElementById('srv').value.trim(); if (u && !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|\/))/i.test(u)) { ui.setupErr = 'L\'adresse du serveur doit commencer par https://'; return render(); }
       LS.set('baes.server', u); LS.set('baes.key', k); ui.setupErr = ''; await eng.sync();
-      if (eng.lastError) { ui.setupErr = eng.lastError.code === 401 ? 'Clé d\'accès incorrecte.' : 'Serveur injoignable ou adresse incorrecte. Vérifiez l\'adresse et la connexion, puis réessayez.'; if (eng.lastError.code === 401) LS.del('baes.key'); }
+      if (eng.lastError) { ui.setupErr = eng.lastError.code === 401 ? 'Clé d\'accès incorrecte.' : 'Serveur injoignable ou adresse incorrecte. Vérifiez l\'adresse et la connexion, puis réessayez.'; if (eng.lastError.code === 401 || (eng.cursor === 0 && !eng.confirmed.length)) LS.del('baes.key'); }
       render();
     },
     login() {

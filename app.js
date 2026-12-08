@@ -60,7 +60,7 @@
   /* type de matériel : menu déroulant des types existants, avec « + Créer un nouveau type… » qui ouvre un champ et un bouton « Créer ce type » (enregistré aussitôt) */
   function typeSelect(id, cat, cur, newId, extra) {
     const names = typeNames(cat); if (cur && !names.includes(cur)) names.push(cur);
-    return '<select id="' + id + '" data-typesel="' + newId + '" data-cat="' + cat + '"' + (extra || '') + '><option value="">— Choisir un type —</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="__new">+ Créer un nouveau type…</option></select>' +
+    return '<select id="' + id + '" data-typesel="' + newId + '" data-cat="' + cat + '"' + (extra || '') + '><option value="">— Choisir un type —</option><option value="__new">+ Nouveau type</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' +
       '<div class="row" id="' + newId + '-row" hidden style="margin-top:6px"><input type="text" id="' + newId + '" placeholder="Nom du nouveau type" autocomplete="off"><button type="button" class="btn pri fit" data-newtype="' + id + '">Créer ce type</button></div>';
   }
   const readType = (selId, newId) => { const s = document.getElementById(selId), n = document.getElementById(newId); return !s ? '' : s.value === '__new' ? (n ? n.value.trim() : '') : s.value.trim(); };
@@ -71,7 +71,7 @@
     if (!name) { const er = document.getElementById('merr'); if (!$modal.hidden && er) er.textContent = 'Indiquez le nom du nouveau type.'; else toast('Indiquez le nom du nouveau type.'); return; }
     const found = typeNames(cat).find(t => t.toLowerCase() === name.toLowerCase()), final = found || name;
     if (!found) { quiet = true; try { await pickType(cat, name); } finally { quiet = false; } }
-    if (![...sel.options].some(o => o.value === final)) { const o = document.createElement('option'); o.value = o.textContent = final; sel.insertBefore(o, sel.querySelector('option[value="__new"]')); }
+    if (![...sel.options].some(o => o.value === final)) { const o = document.createElement('option'); o.value = o.textContent = final; sel.appendChild(o); }
     sel.value = final; inp.value = ''; document.getElementById(sel.dataset.typesel + '-row').hidden = true;
     const er = document.getElementById('merr'); if (er) er.textContent = '';
     if ($modal.hidden) toast(found ? 'Ce type existait déjà : sélectionné.' : 'Type « ' + final + ' » enregistré.');

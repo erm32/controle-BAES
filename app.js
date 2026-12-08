@@ -57,17 +57,31 @@
   function toast(msg) { $toast.textContent = msg; $toast.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.hidden = true; }, 2600); }
   let modalResolve = null;
   function closeModal(r) { if (!modalOpen) return; modalOpen = false; $modal.hidden = true; $modal.innerHTML = ''; const f = modalResolve; modalResolve = null; if (f) f(r); flush(); }
-  /* type de matériel : choisi dans la liste ; les types se créent avec le bouton « + Type … » (comme les télécommandes) */
-  function typeOptions(cat, cur) {
+  /* type de matériel : menu déroulant des types existants, avec « + Créer un nouveau type… » qui ouvre un champ et un bouton « Créer ce type » (enregistré aussitôt) */
+  function typeSelect(id, cat, cur, newId, extra) {
     const names = typeNames(cat); if (cur && !names.includes(cur)) names.push(cur);
-    return '<option value="">' + (names.length ? '— Choisir un type —' : '— Aucun type : créez-en avec « + Type » —') + '</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+    return '<select id="' + id + '" data-typesel="' + newId + '" data-cat="' + cat + '"' + (extra || '') + '><option value="">— Choisir un type —</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '<option value="__new">+ Créer un nouveau type…</option></select>' +
+      '<div class="row" id="' + newId + '-row" hidden style="margin-top:6px"><input type="text" id="' + newId + '" placeholder="Nom du nouveau type" autocomplete="off"><button type="button" class="btn pri fit" data-newtype="' + id + '">Créer ce type</button></div>';
   }
+  const readType = (selId, newId) => { const s = document.getElementById(selId), n = document.getElementById(newId); return !s ? '' : s.value === '__new' ? (n ? n.value.trim() : '') : s.value.trim(); };
+  document.addEventListener('change', e => { const s = e.target; if (s && s.dataset && s.dataset.typesel) { const row = document.getElementById(s.dataset.typesel + '-row'); if (row) { row.hidden = s.value !== '__new'; if (!row.hidden) document.getElementById(s.dataset.typesel).focus(); } } });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-newtype]'); if (!b) return;
+    const sel = document.getElementById(b.dataset.newtype), inp = document.getElementById(sel.dataset.typesel), cat = sel.dataset.cat, name = inp.value.trim().replace(/\s+/g, ' ');
+    if (!name) { const er = document.getElementById('merr'); if (!$modal.hidden && er) er.textContent = 'Indiquez le nom du nouveau type.'; else toast('Indiquez le nom du nouveau type.'); return; }
+    const found = typeNames(cat).find(t => t.toLowerCase() === name.toLowerCase()), final = found || name;
+    if (!found) { quiet = true; try { await pickType(cat, name); } finally { quiet = false; } }
+    if (![...sel.options].some(o => o.value === final)) { const o = document.createElement('option'); o.value = o.textContent = final; sel.insertBefore(o, sel.querySelector('option[value="__new"]')); }
+    sel.value = final; inp.value = ''; document.getElementById(sel.dataset.typesel + '-row').hidden = true;
+    const er = document.getElementById('merr'); if (er) er.textContent = '';
+    if ($modal.hidden) toast(found ? 'Ce type existait déjà : sélectionné.' : 'Type « ' + final + ' » enregistré.');
+  });
   function fieldHtml(f) {
     const id = 'mf-' + f.id, val = f.value == null ? '' : f.value;
     if (f.type === 'note') return '<div class="mut" style="margin-top:8px">' + f.html + '</div>';
     if (f.type === 'checks') return (f.label ? '<label class="f">' + esc(f.label) + '</label>' : '') + Object.keys(f.options).map(k => '<label class="chk"><input type="checkbox" data-chk="' + f.id + '" value="' + k + '"><span>' + esc(f.options[k]) + '</span></label>').join('');
     let inner;
-    if (f.type === 'typesel') inner = '<select id="' + id + '">' + typeOptions(f.cat, val) + '</select>';
+    if (f.type === 'typesel') inner = typeSelect(id, f.cat, val, id + '-new');
     else if (f.type === 'select') inner = '<select id="' + id + '">' + f.options.map(o => '<option value="' + esc(o.v) + '"' + (o.v === val ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('') + '</select>';
     else if (f.type === 'textarea') inner = '<textarea id="' + id + '">' + esc(val) + '</textarea>';
     else inner = '<input id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(val) + '"' + (f.list ? ' list="dl-' + f.id + '"' : '') + (f.inputmode ? ' inputmode="' + f.inputmode + '"' : '') + (f.maxlength ? ' maxlength="' + f.maxlength + '"' : '') + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' autocomplete="off"' + (f.cls ? ' class="' + f.cls + '"' : '') + '>' + (f.list ? '<datalist id="dl-' + f.id + '">' + f.list.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' : '');
@@ -87,10 +101,12 @@
         if (b.dataset.b === '') return closeModal(null);
         const v = {};
         (cfg.fields || []).forEach(f => {
-          if (f.type === 'checks') v[f.id] = [...$modal.querySelectorAll('[data-chk="' + f.id + '"]:checked')].map(x => x.value);
+          if (f.type === 'typesel') v[f.id] = readType('mf-' + f.id, 'mf-' + f.id + '-new');
+          else if (f.type === 'checks') v[f.id] = [...$modal.querySelectorAll('[data-chk="' + f.id + '"]:checked')].map(x => x.value);
           else if (f.type !== 'note') { const el = document.getElementById('mf-' + f.id); v[f.id] = el ? el.value.trim() : ''; }
         });
-        const err = cfg.validate && cfg.validate(b.dataset.b, v);
+        const newEmpty = (cfg.fields || []).some(f => f.type === 'typesel' && document.getElementById('mf-' + f.id).value === '__new' && !v[f.id]);
+        const err = newEmpty ? 'Indiquez le nom du nouveau type.' : cfg.validate && cfg.validate(b.dataset.b, v);
         if (err) { document.getElementById('merr').textContent = err; return; }
         closeModal({ btn: b.dataset.b, v });
       };
@@ -221,7 +237,7 @@
       '<div class="row" style="margin-top:10px"><button class="btn pri" data-a="control"' + (st.open ? ' disabled' : '') + '>Contrôler</button><button class="btn" data-a="declare">Déclarer une anomalie</button></div>' + (st.open ? '<p class="mut">Un éclairage avec anomalie ne peut être contrôlé qu\'après « Action réalisée ».</p>' : '') + '</div>' +
       anomList(l, 'light') +
       '<div class="card"><h2>Fiche</h2><label class="f">Numéro physique (saisi à la main)</label><input type="text" id="f-number"' + origAttr(l.number) + '>' +
-      '<label class="f">Type d\'équipement</label><select id="f-typeName"' + origAttr(l.typeName) + '>' + typeOptions('light', l.typeName || '') + '</select>' +
+      '<label class="f">Type d\'équipement</label>' + typeSelect('f-typeName', 'light', l.typeName || '', 'n-typeName', origAttr(l.typeName)) + '' +
       '<label class="f">Référence du matériel</label><input type="text" id="f-ref"' + origAttr(l.ref) + '>' +
       '<label class="f">Télécommande associée</label><select id="f-remoteId" data-orig="' + esc(remote ? remote.id : '') + '"><option value="">En attente d\'affectation de télécommande</option>' + remotes.map(r => '<option value="' + r.id + '"' + (remote && remote.id === r.id ? ' selected' : '') + '>Télécommande n° ' + esc(r.number) + (r.typeName ? ' — ' + esc(r.typeName) : '') + '</option>').join('') + '</select>' +
       '<label class="f">Observations</label><textarea id="f-obs" data-orig="' + esc(l.obs || '') + '">' + esc(l.obs || '') + '</textarea>' +
@@ -237,7 +253,7 @@
       anomList(r, 'remote') +
       '<div class="card"><h2>Fiche</h2><label class="f">Numéro</label><input type="text" id="f-number"' + origAttr(r.number) + '>' +
       '<label class="f">Emplacement dans le site</label><input type="text" id="f-place"' + origAttr(r.place) + '>' +
-      '<label class="f">Type</label><select id="f-typeName"' + origAttr(r.typeName) + '>' + typeOptions('remote', r.typeName || '') + '</select>' +
+      '<label class="f">Type</label>' + typeSelect('f-typeName', 'remote', r.typeName || '', 'n-typeName', origAttr(r.typeName)) + '' +
       '<label class="f">Référence</label><input type="text" id="f-ref"' + origAttr(r.ref) + '>' +
       '<label class="f">Observations</label><textarea id="f-obs" data-orig="' + esc(r.obs || '') + '">' + esc(r.obs || '') + '</textarea>' +
       '<div class="kv"><span>Date de remplacement</span><span>' + fmt(r.replacedAt) + '</span></div><div class="kv"><span>Dernier contrôle</span><span>' + fmt(r.lastControl) + '</span></div><div class="kv"><span>Prochain contrôle</span><span>' + fmt(st.next) + '</span></div>' +
@@ -412,6 +428,7 @@
   async function saveEquip() {
     const id = equipId(), e = C.equipOf(S(), id), isLight = !!S().lights[id], fields = {};
     $app.querySelectorAll('[id^="f-"]').forEach(el => { const k = el.id.slice(2); if (el.value.trim() !== (el.dataset.orig || '')) fields[k] = el.value.trim(); });
+    if (fields.typeName === '__new') { const nt = readType('f-typeName', 'n-typeName'); if (!nt) return toast('Indiquez le nom du nouveau type.'); if (nt === (e.typeName || '')) delete fields.typeName; else fields.typeName = nt; }
     if (fields.remoteId === '') fields.remoteId = null;
     if (!Object.keys(fields).length) return toast('Aucune modification');
     if ('number' in fields && !fields.number) return toast('Le numéro ne peut pas être vide.');
